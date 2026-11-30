@@ -1,7 +1,7 @@
 // Guarda la pantalla (index.html, manifiesto e íconos) para que abra al
 // instante. Los datos no: se piden siempre en vivo al servidor de Apps
 // Script (otro origen, este service worker no lo toca).
-var CACHE = 'mis-finanzas-v2';
+var CACHE = 'mis-finanzas-v3';
 var MARCO = ['./', 'index.html', 'manifest.webmanifest', 'icono-192.png', 'icono-512.png'];
 
 self.addEventListener('install', function (e) {

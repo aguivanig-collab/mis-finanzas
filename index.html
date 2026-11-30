@@ -1801,6 +1801,7 @@ var YO = 'IVÁN';   // persona de quien entró (la confirma quienSoy al arrancar
 
 function pedirLogin(aviso){
   guardarToken(null);
+  borrarSnaps();
   document.body.classList.add('sinSesion');
   $('login').classList.remove('oculto');
   modoPrimeraVez(false);
@@ -1824,6 +1825,7 @@ function trasEntrar(r){
     return;
   }
   guardarToken(r.token);
+  borrarSnaps();   // lo de la sesión anterior no se muestra
   $('lClave').value = ''; $('lClave2').value = '';
   arrancar();
 }
@@ -1863,6 +1865,33 @@ function limpiarError(e){
   return new Error(m);
 }
 
+// ══ LO ÚLTIMO QUE VISTE ═══════════════════════════════════════
+// Las lecturas se guardan en el celular. Al abrir una pantalla se muestra
+// lo guardado al toque y, por detrás, se pide lo nuevo y se reemplaza.
+// Se borra todo al entrar y al salir, así nadie ve datos de otra persona.
+var SNAP = ['getMesesResumen', 'getMesCompleto', 'getConfig', 'getMesesPlan', 'getPlan',
+  'getTarjetas', 'getFondos', 'getRecurrentes', 'getUltimasCompras', 'getPorcentajes'];
+
+function claveSnap(nombre, args){ return 'mf_snap_' + nombre + '_' + JSON.stringify(args || []); }
+
+function leerSnap(k){
+  try { var t = localStorage.getItem(k); return t ? JSON.parse(t) : null; } catch (e) { return null; }
+}
+function guardarSnap(k, r){
+  try { var t = JSON.stringify(r); if (t && t.length < 200000) localStorage.setItem(k, t); } catch (e) { /* sin espacio: se pide en vivo */ }
+}
+function borrarSnaps(){
+  try {
+    Object.keys(localStorage).filter(function(k){ return k.indexOf('mf_snap_') === 0; })
+      .forEach(function(k){ localStorage.removeItem(k); });
+  } catch (e) { /* nada */ }
+}
+/** Si el foco está en un campo, no se repinta: se espera a que lo suelte (máximo ~15 s). */
+function escribiendo(){
+  var a = document.activeElement;
+  return !!a && ['INPUT', 'SELECT', 'TEXTAREA'].indexOf(a.tagName) >= 0;
+}
+
 function llamar(nombre, args, ok, mal){
   var fallo = function(e){
     e = limpiarError(e);
@@ -1870,8 +1899,23 @@ function llamar(nombre, args, ok, mal){
     mal(e);
   };
   var libre = SIN_SESION.indexOf(nombre) >= 0;
+  var lectura = SNAP.indexOf(nombre) >= 0;
+  var clave = lectura ? claveSnap(nombre, args) : null;
+  var previo = lectura ? leerSnap(clave) : null;
+
+  var fresco = function(r, intentos){
+    if (lectura) guardarSnap(clave, r);
+    if (previo !== null && escribiendo() && (intentos || 0) < 15)
+      return setTimeout(function(){ fresco(r, (intentos || 0) + 1); }, 1000);
+    ok(r);
+  };
+  if (previo !== null){
+    ok(previo);                                              // lo guardado, al toque
+    mal = function(e){ toast('Sin conexión: se ve lo último que cargó la app.'); };
+  }
+
   if (EN_APPS_SCRIPT){
-    var run = google.script.run.withSuccessHandler(ok).withFailureHandler(fallo);
+    var run = google.script.run.withSuccessHandler(fresco).withFailureHandler(fallo);
     if (libre) run[nombre].apply(run, args); else run.api(leerToken(), nombre, args);
     return;
   }
@@ -1881,7 +1925,7 @@ function llamar(nombre, args, ok, mal){
     body: JSON.stringify({ f: nombre, token: libre ? null : leerToken(), args: args })
   })
     .then(function(r){ return r.json(); })
-    .then(function(j){ j.ok ? ok(j.r) : fallo(new Error(j.error)); })
+    .then(function(j){ j.ok ? fresco(j.r) : fallo(new Error(j.error)); })
     .catch(function(){ fallo(new Error('No pude conectar con la planilla. Revisá la conexión y probá de nuevo.')); });
 }
 
